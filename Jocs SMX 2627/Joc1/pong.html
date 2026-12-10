@@ -1,0 +1,733 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pong Fighter Arcade</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:18px 10px;min-height:100vh;background:#100b20;color:white;font-family:"Courier New",monospace;text-align:center}
+h1{color:#ffe34d;font-size:clamp(27px,5vw,45px);text-shadow:4px 4px #b52d54,0 0 15px #ffcf35;margin:10px 0 22px}
+.panel{max-width:1050px;margin:auto;padding:20px;background:#211638;border:4px solid #7950a8;box-shadow:8px 8px #090612}
+.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+.coins{background:#49331c;color:#ffe34d;padding:12px 18px;border:3px solid #c58c39;font-weight:bold;font-size:19px}
+nav{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:20px 0}
+button{font-family:inherit;font-weight:bold;padding:12px 15px;color:white;background:#49306c;border:3px solid #a17ac8;box-shadow:3px 3px #090612;cursor:pointer}
+button:hover{background:#7547a5;transform:translateY(-2px)}
+button:disabled{opacity:.5;cursor:default;transform:none}
+.active,.primary{color:#171022;background:#ffe34d;border-color:#fff0a0}
+.view{display:none}.view.show{display:block}
+.scoreboard{display:flex;justify-content:center;gap:clamp(45px,16vw,160px);font-size:48px;font-weight:bold;margin:12px 0;text-shadow:3px 3px #000}
+.info{font-size:12px;color:#c7b7df}
+canvas#canvas{width:100%;max-width:900px;aspect-ratio:16/9;display:block;margin:auto;border:5px solid #d2a7ff;image-rendering:pixelated;box-shadow:0 0 25px #000}
+.controls{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:14px;margin:20px 0}
+.card{background:#302149;border:3px solid #7950a8;padding:15px;box-shadow:4px 4px #090612}
+.card.selected{border-color:#ffe34d;box-shadow:0 0 15px #ffe34d55}
+.card h3{color:#ffe34d;margin:10px 0}
+.preview{min-height:105px;display:flex;align-items:center;justify-content:center;background:#171026;border:2px solid #634b83;margin-bottom:10px}
+.preview canvas{width:100px;height:100px;image-rendering:pixelated}
+.stage-preview{height:100px;width:100%;border:2px solid #bda0dd;image-rendering:pixelated}
+.price{color:#ffe34d;font-weight:bold}
+#message{min-height:24px;color:#ffe34d;font-weight:bold}
+h2{color:#ffe34d}
+.power-status{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:10px auto;min-height:30px}
+.power-tag{padding:7px 12px;border:2px solid;border-radius:5px;font-size:12px;font-weight:bold}
+#powerHelp{color:#c7b7df;font-size:12px;line-height:1.7}
+@media(max-width:600px){.panel{padding:10px}.scoreboard{font-size:38px}button{padding:10px}}
+</style>
+</head>
+<body>
+
+<h1>🥊 PONG FIGHTER 🥊</h1>
+<div class="panel">
+ <div class="top">
+  <div class="coins">🪙 <span id="coins">0</span> MONEDAS</div>
+  <div class="info">ARCADE EDITION · PLAYER VS CPU</div>
+ </div>
+ <nav>
+  <button class="active" onclick="tab('game',this)">🥊 COMBATIR</button>
+  <button onclick="tab('difficulty',this)">⚡ DIFICULTAD</button>
+  <button onclick="tab('shop',this)">🛒 TIENDA</button>
+ </nav>
+
+ <section id="game" class="view show">
+  <div class="scoreboard">
+   <div style="color:#63eaff"><span id="ps">0</span><div class="info">PLAYER 1</div></div>
+   <div style="color:#ff557c"><span id="cs">0</span><div class="info">CPU RIVAL</div></div>
+  </div>
+  <div class="power-status" id="powerStatus"></div>
+  <canvas id="canvas" width="900" height="506"></canvas>
+  <div class="controls">
+   <button class="primary" onclick="start()">▶ START / PAUSE</button>
+   <button onclick="reset()">↻ NEW GAME</button>
+  </div>
+  <p class="info">CONTROLES: W / S O FLECHAS ARRIBA Y ABAJO</p>
+  <p class="info">Solo recibes monedas cuando marcas tú. Primero en llegar a 7 gana.</p>
+  <p id="powerHelp">
+   ✨ Recoge los objetos brillantes con la pelota para activar poderes.<br>
+   🟡 Gigante · 🟣 Mini rival · 🔵 Multibola · 🟠 Super velocidad
+  </p>
+  <p id="message"></p>
+ </section>
+
+ <section id="difficulty" class="view">
+  <h2>⚡ NIVEL DE COMBATE</h2>
+  <div class="grid" id="difficultyGrid"></div>
+ </section>
+
+ <section id="shop" class="view">
+  <h2>🛒 ARCADE SHOP</h2>
+  <p class="info">Compra personajes y escenarios. ¡Equípalos para verlos en combate!</p>
+  <h3>🥋 LUCHADORES</h3>
+  <div class="grid" id="characterGrid"></div>
+  <h3>🌆 ESCENARIOS</h3>
+  <div class="grid" id="backgroundGrid"></div>
+ </section>
+</div>
+
+<script>
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+const W=900,H=506,FLOOR=H-65;
+const PLAYER_H=112,CPU_H=112;
+
+const modes=[
+ {id:"easy",name:"FÁCIL",reward:10,ai:4,speed:5.5,max:8,error:75},
+ {id:"normal",name:"NORMAL",reward:20,ai:5.5,speed:6.5,max:10,error:48},
+ {id:"hard",name:"DIFÍCIL",reward:30,ai:7,speed:7.5,max:13,error:25},
+ {id:"nightmare",name:"PESADILLA",reward:50,ai:8.5,speed:8.5,max:16,error:10}
+];
+
+const characters=[
+ {id:"kid",name:"El niño",price:0,skin:"#e9a77c",hair:"#382018",shirt:"#2879e8",pants:"#253b88",boots:"#171b35",accent:"#ffe34d",style:"spiky"},
+ {id:"ninja",name:"Ninja rojo",price:120,skin:"#d99472",hair:"#17131c",shirt:"#c52b48",pants:"#501d38",boots:"#211329",accent:"#ffdc46",style:"band"},
+ {id:"fighter",name:"Luchador",price:200,skin:"#f3bd8c",hair:"#442313",shirt:"#e58a2b",pants:"#42613b",boots:"#33221c",accent:"#fff1c5",style:"short"},
+ {id:"robot",name:"Robot X",price:300,skin:"#a9dff0",hair:"#4b637b",shirt:"#7a91a8",pants:"#354c67",boots:"#202d47",accent:"#ff4c77",style:"robot"},
+ {id:"shadow",name:"Sombra",price:450,skin:"#b9a0d9",hair:"#17122a",shirt:"#7136a8",pants:"#291a4b",boots:"#171020",accent:"#60f5ff",style:"hood"},
+ {id:"champion",name:"Campeón",price:650,skin:"#d89b71",hair:"#e8a52d",shirt:"#d93434",pants:"#243b7a",boots:"#22152a",accent:"#ffe34d",style:"mohawk"},
+ {id:"dragon",name:"Dragón",price:900,skin:"#8bdc9c",hair:"#184d34",shirt:"#21844a",pants:"#174b3d",boots:"#102c25",accent:"#ffb33e",style:"horns"}
+];
+
+const stages=[
+ {id:"dojo",name:"Dojo clásico",price:0,sky:"#24205b",ground:"#5a315e",light:"#ffd35c",type:"dojo"},
+ {id:"city",name:"Ciudad nocturna",price:120,sky:"#101b43",ground:"#292e56",light:"#ff4fd8",type:"city"},
+ {id:"beach",name:"Playa tropical",price:200,sky:"#35a8c4",ground:"#e4b76c",light:"#fff28a",type:"beach"},
+ {id:"temple",name:"Templo antiguo",price:300,sky:"#3d2647",ground:"#76523e",light:"#ff9a50",type:"temple"},
+ {id:"space",name:"Planeta arcade",price:450,sky:"#10102f",ground:"#28205e",light:"#a77bff",type:"space"},
+ {id:"snow",name:"Montaña helada",price:600,sky:"#6a9cb9",ground:"#d6efff",light:"#ffffff",type:"snow"},
+ {id:"volcano",name:"Volcán",price:800,sky:"#381521",ground:"#68251e",light:"#ff713b",type:"volcano"}
+];
+
+function read(key,fallback){
+ try{return JSON.parse(localStorage.getItem(key))??fallback}
+ catch(e){return fallback}
+}
+let coins=Number(localStorage.getItem("pongCoins")||0);
+let ownedChars=read("pongCharacters",["kid"]);
+let equippedChar=localStorage.getItem("pongCharacter")||"kid";
+let ownedStages=read("pongStages",["dojo"]);
+let equippedStage=localStorage.getItem("pongStage")||"dojo";
+let mode=modes[1];
+
+let py=FLOOR-PLAYER_H/2,cy=FLOOR-CPU_H/2;
+let ball={x:W/2,y:FLOOR/2,vx:6,vy:2};
+let ps=0,cs=0,running=false,finished=false;
+let keys={},particles=[],rings=[],trails=[];
+let shake=0,flash=0,serve=0,last=0,animationTime=0;
+let cpuTarget=FLOOR/2;
+
+// ===== SISTEMA DE POWER-UPS =====
+const POWER_DURATION=5000;
+const POWER_INTERVAL=9000;
+
+const powerupTypes=[
+ {id:"giant",name:"GIGANTE",emoji:"⬆",color:"#ffe34d"},
+ {id:"shrink",name:"MINI RIVAL",emoji:"⬇",color:"#c77dff"},
+ {id:"double",name:"MULTIBOLA",emoji:"✦",color:"#60eaff"},
+ {id:"fast",name:"SUPER VELOCIDAD",emoji:"⚡",color:"#ff713b"}
+];
+
+let powerup=null;
+let powerupTimer=0;
+let bonusBalls=[];
+let effects={
+ giantUntil:0,
+ shrinkUntil:0,
+ doubleUntil:0,
+ fastUntil:0
+};
+
+function activePower(id){
+ return animationTime<effects[id+"Until"];
+}
+function playerHeight(){
+ return activePower("giant")?PLAYER_H*1.8:PLAYER_H;
+}
+function cpuHeight(){
+ return activePower("shrink")?CPU_H*.38:CPU_H;
+}
+function updatePowerStatus(){
+ const el=document.getElementById("powerStatus");
+ const active=powerupTypes.filter(p=>activePower(p.id));
+ el.innerHTML=active.map(p=>
+  `<span class="power-tag" style="color:${p.color};border-color:${p.color}">${p.emoji} ${p.name}</span>`
+ ).join("");
+}
+function spawnPowerup(){
+ if(powerup||serve>0)return;
+ const type=powerupTypes[Math.floor(Math.random()*powerupTypes.length)];
+ powerup={
+  ...type,
+  x:W*.25+Math.random()*W*.5,
+  y:80+Math.random()*(FLOOR-160),
+  life:9000
+ };
+}
+function applyPowerup(type){
+ effects[type.id+"Until"]=animationTime+POWER_DURATION;
+ if(type.id==="double"){
+  // Una copia con dirección y ángulo distintos.
+  bonusBalls.push({
+   x:ball.x,y:ball.y,
+   vx:-ball.vx,
+   vy:-ball.vy+3
+  });
+ }
+ explosion(powerup.x,powerup.y,type.color);
+ document.getElementById("message").textContent=
+  "¡POWER-UP ACTIVADO: "+type.name+"!";
+ powerup=null;
+ updatePowerStatus();
+}
+function checkPowerupCollision(b){
+ if(!powerup)return;
+ const dx=b.x-powerup.x,dy=b.y-powerup.y;
+ if(Math.hypot(dx,dy)<27)applyPowerup(powerup);
+}
+
+function save(){
+ localStorage.setItem("pongCoins",coins);
+ localStorage.setItem("pongCharacters",JSON.stringify(ownedChars));
+ localStorage.setItem("pongCharacter",equippedChar);
+ localStorage.setItem("pongStages",JSON.stringify(ownedStages));
+ localStorage.setItem("pongStage",equippedStage);
+ document.getElementById("coins").textContent=coins;
+}
+function tab(id,button){
+ document.querySelectorAll(".view").forEach(v=>v.classList.remove("show"));
+ document.getElementById(id).classList.add("show");
+ document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
+ button.classList.add("active");
+}
+function stage(){return stages.find(s=>s.id===equippedStage)||stages[0]}
+function character(){return characters.find(c=>c.id===equippedChar)||characters[0]}
+
+function buildDifficulties(){
+ const grid=document.getElementById("difficultyGrid");
+ grid.innerHTML="";
+ modes.forEach(m=>{
+  const card=document.createElement("div");
+  card.className="card"+(mode.id===m.id?" selected":"");
+  card.innerHTML=`
+   <div class="preview">⚡</div>
+   <h3>${m.name}</h3>
+   <p class="info">Velocidad CPU: ${m.ai}</p>
+   <p class="price">🪙 ${m.reward} por punto tuyo</p>
+   <button>${mode.id===m.id?"SELECCIONADA":"ELEGIR"}</button>`;
+  card.querySelector("button").onclick=()=>{
+   mode=m;reset();buildDifficulties();
+   document.getElementById("message").textContent="Nivel: "+m.name;
+  };
+  grid.appendChild(card);
+ });
+}
+
+function drawFighter(c,x,centerY,dir,time,scale=1,context=ctx){
+ context.save();
+ context.translate(x,centerY);
+ context.scale(scale,scale);
+ if(dir===-1)context.scale(-1,1);
+ const bob=Math.round(Math.sin(time/115)*2);
+ const y=-51+bob;
+ const p=(px,py,w,h,color)=>{
+  context.fillStyle=color;context.fillRect(px,py,w,h);
+ };
+ p(-19,48,39,5,"#0008");
+ p(-13,19,10,24,c.pants);
+ p(5,19,10,24,c.pants);
+ p(-17,40,16,8,c.boots);
+ p(2,40,17,8,c.boots);
+ p(-13,15,27,5,c.accent);
+ p(-2,15,6,5,"#fff");
+ p(-14,-14,29,30,c.shirt);
+ p(-18,-10,7,18,c.skin);
+ p(13,-10,7,18,c.skin);
+ p(-22,-21,9,17,c.skin);
+ p(15,-21,9,17,c.skin);
+ p(-24,-25,13,9,c.accent);
+ p(13,-25,13,9,c.accent);
+ p(-5,-23,11,10,c.skin);
+ p(-12,-46,25,24,c.skin);
+
+ if(c.style==="spiky"){
+  p(-14,-52,28,10,c.hair);p(-13,-57,8,9,c.hair);
+  p(-4,-60,9,12,c.hair);p(6,-56,10,8,c.hair);
+ }else if(c.style==="band"){
+  p(-14,-51,29,9,c.hair);p(-14,-42,7,12,c.hair);
+  p(-14,-39,29,5,c.accent);p(10,-35,13,5,c.accent);
+ }else if(c.style==="robot"){
+  p(-15,-51,31,12,c.hair);p(-16,-45,5,19,c.hair);
+  p(-13,-37,27,8,c.accent);
+ }else if(c.style==="hood"){
+  p(-16,-52,32,35,c.hair);p(-12,-43,25,17,c.skin);
+  p(-12,-30,25,5,c.hair);
+ }else if(c.style==="mohawk"){
+  p(-13,-50,27,8,c.hair);p(-5,-61,9,14,c.hair);
+  p(3,-57,8,10,c.hair);
+ }else if(c.style==="horns"){
+  p(-14,-51,28,11,c.hair);p(-16,-61,8,14,c.accent);
+  p(8,-61,8,14,c.accent);p(-14,-43,6,13,c.hair);
+ }else{
+  p(-14,-53,29,13,c.hair);p(-15,-44,7,13,c.hair);
+ }
+ p(5,-37,4,4,"#201426");
+ p(-10,-41,8,3,c.hair);
+ p(2,-27,8,2,"#743d38");
+ p(-8,-8,16,4,c.accent);
+ if(c.id==="robot"){
+  p(-7,-9,14,8,"#4be8ff");p(-3,-8,6,6,"#fff");
+ }
+ if(c.id==="dragon"){
+  p(-13,-13,7,10,c.accent);p(7,-13,7,10,c.accent);
+ }
+ context.restore();
+}
+
+function buildShop(){
+ const grid=document.getElementById("characterGrid");
+ grid.innerHTML="";
+ characters.forEach(c=>{
+  const has=ownedChars.includes(c.id);
+  const card=document.createElement("div");
+  card.className="card"+(equippedChar===c.id?" selected":"");
+  const preview=document.createElement("div");
+  preview.className="preview";
+  const pc=document.createElement("canvas");
+  pc.width=100;pc.height=100;preview.appendChild(pc);
+  drawFighter(c,50,65,1,0,1,pc.getContext("2d"));
+  card.appendChild(preview);
+  const title=document.createElement("h3");
+  title.textContent=c.name;card.appendChild(title);
+  const price=document.createElement("p");
+  price.className="price";price.textContent=c.price===0?"GRATIS":"🪙 "+c.price;
+  card.appendChild(price);
+  const btn=document.createElement("button");
+  btn.textContent=equippedChar===c.id?"EQUIPADO":has?"EQUIPAR":"COMPRAR";
+  btn.disabled=equippedChar===c.id;
+  btn.onclick=()=>{
+   if(!has){
+    if(coins<c.price){alert("No tienes suficientes monedas");return}
+    coins-=c.price;ownedChars.push(c.id);
+   }
+   equippedChar=c.id;save();buildShop();draw();
+  };
+  card.appendChild(btn);grid.appendChild(card);
+ });
+
+ const bg=document.getElementById("backgroundGrid");
+ bg.innerHTML="";
+ stages.forEach(s=>{
+  const has=ownedStages.includes(s.id);
+  const card=document.createElement("div");
+  card.className="card"+(equippedStage===s.id?" selected":"");
+  const preview=document.createElement("div");
+  preview.className="preview";
+  const pc=document.createElement("canvas");
+  pc.width=180;pc.height=100;pc.className="stage-preview";
+  preview.appendChild(pc);drawStagePreview(pc.getContext("2d"),s,180,100);
+  card.appendChild(preview);
+  const title=document.createElement("h3");
+  title.textContent=s.name;card.appendChild(title);
+  const price=document.createElement("p");
+  price.className="price";price.textContent=s.price===0?"GRATIS":"🪙 "+s.price;
+  card.appendChild(price);
+  const btn=document.createElement("button");
+  btn.textContent=equippedStage===s.id?"EQUIPADO":has?"EQUIPAR":"COMPRAR";
+  btn.disabled=equippedStage===s.id;
+  btn.onclick=()=>{
+   if(!has){
+    if(coins<s.price){alert("No tienes suficientes monedas");return}
+    coins-=s.price;ownedStages.push(s.id);
+   }
+   equippedStage=s.id;save();buildShop();draw();
+  };
+  card.appendChild(btn);bg.appendChild(card);
+ });
+}
+
+function drawStagePreview(c,s,w,h){
+ c.fillStyle=s.sky;c.fillRect(0,0,w,h);
+ c.fillStyle=s.light;c.fillRect(w*.72,12,18,18);
+ c.globalAlpha=.6;
+ for(let i=0;i<8;i++){
+  c.fillStyle=i%2?"#171b3b":"#302449";
+  c.fillRect(i*25,h-45-(i*13%25),23,45+(i*13%25));
+ }
+ c.globalAlpha=1;c.fillStyle=s.ground;c.fillRect(0,h-18,w,18);
+ c.fillStyle=s.light;c.fillRect(0,h-19,w,2);
+ if(s.type==="beach"){
+  c.fillStyle="#278a73";c.fillRect(18,35,5,48);
+  c.fillStyle="#1e7c52";c.fillRect(5,30,35,5);
+ }
+ if(s.type==="snow"){
+  c.fillStyle="#e8f8ff";c.fillRect(15,30,35,25);c.fillRect(65,20,50,35);
+ }
+ if(s.type==="volcano"){
+  c.fillStyle="#a93821";c.beginPath();
+  c.moveTo(45,75);c.lineTo(85,18);c.lineTo(125,75);c.fill();
+ }
+ if(s.type==="space"){
+  c.fillStyle="#fff";
+  for(let i=0;i<15;i++)c.fillRect((i*31)%w,(i*17)%h,2,2);
+ }
+}
+
+function reset(){
+ ps=cs=0;py=FLOOR-PLAYER_H/2;cy=FLOOR-CPU_H/2;
+ running=false;finished=false;
+ particles=[];rings=[];trails=[];
+ shake=flash=0;
+ powerup=null;powerupTimer=0;bonusBalls=[];
+ effects={giantUntil:0,shrinkUntil:0,doubleUntil:0,fastUntil:0};
+ document.getElementById("ps").textContent=0;
+ document.getElementById("cs").textContent=0;
+ document.getElementById("message").textContent="";
+ updatePowerStatus();
+ newBall(Math.random()>.5?1:-1,true);
+ draw();
+}
+
+function newBall(direction=1,initial=false){
+ const y=100+Math.random()*(FLOOR-150);
+ const x=initial?W/2:(direction===1?55:W-55);
+ ball={x,y,vx:direction*mode.speed,vy:(Math.random()-.5)*mode.speed*.55};
+ trails=[];serve=initial?0:75;
+}
+
+function explosion(x,y,color){
+ for(let i=0;i<90;i++){
+  const a=Math.random()*Math.PI*2,speed=2+Math.random()*10;
+  particles.push({
+   x,y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed,
+   size:2+Math.random()*6,life:45+Math.random()*45,color
+  });
+ }
+ for(let i=0;i<3;i++)rings.push({x,y,r:10+i*10,life:35,color});
+ shake=12;flash=1;
+}
+
+function point(who){
+ explosion(who==="player"?W-15:15,ball.y,who==="player"?"#ffe34d":"#ff557c");
+ if(who==="player"){
+  ps++;coins+=mode.reward;save();
+  document.getElementById("message").textContent="¡PUNTO PARA TI! +"+mode.reward+" MONEDAS";
+ }else{
+  cs++;
+  document.getElementById("message").textContent="Punto para la CPU. No has ganado monedas.";
+ }
+ document.getElementById("ps").textContent=ps;
+ document.getElementById("cs").textContent=cs;
+ if(ps>=7||cs>=7){
+  running=false;finished=true;
+  document.getElementById("message").textContent=ps>cs?"¡VICTORIA! HAS GANADO":"LA CPU HA GANADO";
+  return;
+ }
+ newBall(who==="player"?1:-1);
+}
+
+function drawStage(){
+ const s=stage();
+ ctx.fillStyle=s.sky;ctx.fillRect(0,0,W,H);
+ ctx.fillStyle=s.light;ctx.beginPath();ctx.arc(730,95,42,0,Math.PI*2);ctx.fill();
+
+ if(s.type==="space"){
+  ctx.fillStyle="#fff";
+  for(let i=0;i<65;i++)ctx.fillRect((i*137+29)%W,(i*79+13)%(FLOOR-30),2+(i%3),2+(i%2));
+  ctx.strokeStyle=s.light;ctx.lineWidth=5;
+  ctx.beginPath();ctx.ellipse(730,95,65,18,-.3,0,Math.PI*2);ctx.stroke();
+ }else if(s.type==="beach"){
+  ctx.fillStyle="#268a78";ctx.fillRect(110,180,12,150);
+  ctx.fillStyle="#176344";ctx.fillRect(65,168,100,13);ctx.fillRect(82,151,75,13);
+  ctx.fillStyle="#e7c17b";ctx.fillRect(0,FLOOR-50,W,50);
+ }else if(s.type==="snow"){
+  ctx.fillStyle="#e4f5ff";
+  for(let i=0;i<6;i++){
+   const x=i*170-40;ctx.beginPath();ctx.moveTo(x,FLOOR-35);
+   ctx.lineTo(x+85,110+(i%2)*45);ctx.lineTo(x+175,FLOOR-35);ctx.fill();
+  }
+ }else if(s.type==="volcano"){
+  for(let i=0;i<3;i++){
+   const x=100+i*310;ctx.fillStyle="#59252b";
+   ctx.beginPath();ctx.moveTo(x,FLOOR-25);ctx.lineTo(x+130,100+i*25);
+   ctx.lineTo(x+260,FLOOR-25);ctx.fill();
+   ctx.fillStyle="#ff713b";ctx.fillRect(x+119,125+i*25,22,18);
+  }
+ }else if(s.type==="city"){
+  for(let i=0;i<13;i++){
+   const x=i*73,ht=100+(i*37%125);
+   ctx.fillStyle=i%2?"#192448":"#29214c";ctx.fillRect(x,FLOOR-ht,62,ht);
+   ctx.fillStyle=s.light;
+   for(let j=0;j<3;j++){
+    ctx.fillRect(x+10+j*16,FLOOR-ht+15,6,10);
+    ctx.fillRect(x+10+j*16,FLOOR-ht+37,6,10);
+   }
+  }
+ }else{
+  ctx.fillStyle="#382644";ctx.fillRect(115,150,670,35);ctx.fillRect(155,125,590,22);
+  for(let x=155;x<760;x+=105){
+   ctx.fillStyle=s.type==="dojo"?"#9b5e43":"#b78a58";
+   ctx.fillRect(x,155,20,160);
+  }
+  ctx.fillStyle=s.light;ctx.fillRect(390,125,120,9);
+ }
+ ctx.fillStyle=s.ground;ctx.fillRect(0,FLOOR,W,H-FLOOR);
+ ctx.fillStyle=s.light;ctx.fillRect(0,FLOOR,W,5);
+ ctx.globalAlpha=.3;
+ for(let x=0;x<W;x+=32){ctx.fillStyle="#fff";ctx.fillRect(x,FLOOR+15,15,3)}
+ ctx.globalAlpha=1;
+ ctx.strokeStyle=s.light;ctx.lineWidth=5;ctx.strokeRect(5,5,W-10,H-10);
+ ctx.globalAlpha=.5;ctx.setLineDash([10,15]);
+ ctx.beginPath();ctx.moveTo(W/2,10);ctx.lineTo(W/2,FLOOR);
+ ctx.strokeStyle=s.light;ctx.lineWidth=3;ctx.stroke();
+ ctx.setLineDash([]);ctx.globalAlpha=1;
+}
+
+function draw(){
+ ctx.save();
+ if(shake>0)ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
+ drawStage();
+
+ const playerScale=activePower("giant")?2.05:1.15;
+ const cpuScale=activePower("shrink")?.48:1.15;
+
+ drawFighter(character(),52,py,1,animationTime,playerScale,ctx);
+ const rival={
+  id:"cpu",skin:"#d99a74",hair:"#20162a",shirt:"#d93255",
+  pants:"#37244d",boots:"#211329",accent:"#ffe34d",style:"short"
+ };
+ drawFighter(rival,W-52,cy,-1,animationTime,cpuScale,ctx);
+
+ // Estela de la pelota principal
+ trails.forEach((p,i)=>{
+  ctx.globalAlpha=i/trails.length*.35;
+  ctx.fillStyle="#ffe34d";ctx.fillRect(p.x-5,p.y-5,10,10);
+ });
+ ctx.globalAlpha=1;
+
+ // Pelota principal
+ ctx.fillStyle="#fff";ctx.fillRect(ball.x-8,ball.y-8,16,16);
+ ctx.fillStyle="#ffe34d";ctx.fillRect(ball.x-3,ball.y-3,6,6);
+
+ // Pelotas duplicadas
+ bonusBalls.forEach(b=>{
+  ctx.save();ctx.shadowColor="#60eaff";ctx.shadowBlur=20;
+  ctx.fillStyle="#60eaff";ctx.fillRect(b.x-8,b.y-8,16,16);
+  ctx.restore();
+ });
+
+ // Objeto de poder
+ if(powerup){
+  ctx.save();
+  const pulse=1+Math.sin(animationTime/100)*.15;
+  ctx.translate(powerup.x,powerup.y);ctx.scale(pulse,pulse);
+  ctx.shadowColor=powerup.color;ctx.shadowBlur=25;
+  ctx.fillStyle="#211638";ctx.strokeStyle=powerup.color;ctx.lineWidth=5;
+  ctx.beginPath();ctx.arc(0,0,23,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.shadowBlur=0;ctx.fillStyle=powerup.color;
+  ctx.font="bold 23px Courier New";ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.fillText(powerup.emoji,0,1);
+  ctx.restore();
+ }
+
+ particles.forEach(p=>{
+  ctx.globalAlpha=Math.max(0,p.life/90);
+  ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,p.size,p.size);
+ });
+ rings.forEach(r=>{
+  ctx.globalAlpha=r.life/35;ctx.strokeStyle=r.color;ctx.lineWidth=4;
+  ctx.strokeRect(r.x-r.r,r.y-r.r,r.r*2,r.r*2);
+ });
+ ctx.globalAlpha=1;
+
+ if(flash>0){
+  ctx.fillStyle="rgba(255,255,255,"+(flash*.2)+")";
+  ctx.fillRect(0,0,W,H);
+ }
+ if(!running){
+  ctx.fillStyle="#ffe34d";ctx.font="bold 25px Courier New";ctx.textAlign="center";
+  ctx.fillText(finished?"GAME OVER":"PRESS START",W/2,FLOOR/2+130);
+ }
+ if(running&&serve>0){
+  ctx.fillStyle="#fff";ctx.font="bold 17px Courier New";ctx.textAlign="center";
+  ctx.fillText("¡PREPÁRATE!",W/2,45);
+ }
+ ctx.restore();
+}
+
+function predictYAtX(targetX){
+ const minY=15,maxY=FLOOR-12,height=maxY-minY;
+ let t=(targetX-ball.x)/ball.vx;
+ if(t<0)t=0;
+ let y=ball.y+ball.vy*t,period=height*2;
+ let v=((y-minY)%period+period)%period;
+ if(v>height)v=period-v;
+ return minY+v;
+}
+
+function update(dt){
+ const s=Math.min(dt/16.67,2.2);
+
+ // Jugador
+ if(keys.ArrowUp||keys.w||keys.W)py-=9*s;
+ if(keys.ArrowDown||keys.s||keys.S)py+=9*s;
+ const ph=playerHeight();
+ py=Math.max(ph/2+10,Math.min(FLOOR-ph/2,py));
+
+ // CPU
+ if(ball.vx>0){
+  const predicted=predictYAtX(W-85);
+  const imperfect=mode.error*Math.sin(animationTime/380);
+  cpuTarget=predicted+imperfect;
+ }else cpuTarget=FLOOR/2;
+
+ const difference=cpuTarget-cy;
+ const maxStep=mode.ai*s;
+ cy+=Math.max(-maxStep,Math.min(maxStep,difference));
+ const ch=cpuHeight();
+ cy=Math.max(ch/2+10,Math.min(FLOOR-ch/2,cy));
+
+ // Temporizador de aparición de objetos
+ powerupTimer+=dt;
+ if(powerupTimer>=POWER_INTERVAL){
+  powerupTimer=0;
+  spawnPowerup();
+ }
+ if(powerup){
+  powerup.life-=dt;
+  if(powerup.life<=0)powerup=null;
+ }
+ 
+ if(serve>0){serve--;return}
+
+ trails.push({x:ball.x,y:ball.y});
+ if(trails.length>10)trails.shift();
+
+ const speedMultiplier=activePower("fast")?1.8:1;
+
+ // Pelota principal
+ ball.x+=ball.vx*s*speedMultiplier;
+ ball.y+=ball.vy*s*speedMultiplier;
+
+ if(ball.y<12){ball.y=12;ball.vy=Math.abs(ball.vy)}
+ if(ball.y>FLOOR-12){ball.y=FLOOR-12;ball.vy=-Math.abs(ball.vy)}
+
+ // Colisión jugador
+ if(ball.vx<0&&ball.x<68&&ball.x>20&&
+ Math.abs(ball.y-py)<playerHeight()/2+13){
+  ball.x=68;
+  ball.vx=Math.min(mode.max,Math.abs(ball.vx)*1.035);
+  ball.vy=((ball.y-py)/(playerHeight()/2))*7;
+ }
+ // Colisión CPU
+ if(ball.vx>0&&ball.x>W-68&&ball.x<W-20&&
+ Math.abs(ball.y-cy)<cpuHeight()/2+10){
+  ball.x=W-68;
+  ball.vx=-Math.min(mode.max,Math.abs(ball.vx)*1.035);
+  ball.vy=((ball.y-cy)/(cpuHeight()/2))*7;
+ }
+
+ checkPowerupCollision(ball);
+
+ // Pelota duplicada
+ if(!activePower("double"))bonusBalls=[];
+ bonusBalls.forEach(b=>{
+  b.x+=b.vx*s*speedMultiplier;
+  b.y+=b.vy*s*speedMultiplier;
+
+  if(b.y<12){b.y=12;b.vy=Math.abs(b.vy)}
+  if(b.y>FLOOR-12){b.y=FLOOR-12;b.vy=-Math.abs(b.vy)}
+
+  if(b.vx<0&&b.x<68&&b.x>20&&
+  Math.abs(b.y-py)<playerHeight()/2+13){
+   b.x=68;b.vx=Math.abs(b.vx);
+   b.vy=((b.y-py)/(playerHeight()/2))*7;
+  }
+  if(b.vx>0&&b.x>W-68&&b.x<W-20&&
+  Math.abs(b.y-cy)<cpuHeight()/2+10){
+   b.x=W-68;b.vx=-Math.abs(b.vx);
+   b.vy=((b.y-cy)/(cpuHeight()/2))*7;
+  }
+  checkPowerupCollision(b);
+ });
+
+ // La pelota duplicada también puede sumar puntos.
+ if(bonusBalls.some(b=>b.x>W+20)){
+  bonusBalls=bonusBalls.filter(b=>b.x<=W+20);
+  point("player");
+  return;
+ }
+ if(bonusBalls.some(b=>b.x<-20)){
+  bonusBalls=bonusBalls.filter(b=>b.x>=-20);
+  point("cpu");
+  return;
+ }
+
+ if(ball.x<-20){point("cpu");return}
+ if(ball.x>W+20){point("player");return}
+}
+
+function updateEffects(dt){
+ const s=dt/16.67;
+ particles=particles.filter(p=>p.life>0);
+ particles.forEach(p=>{
+  p.x+=p.vx*s;p.y+=p.vy*s;
+  p.vx*=.98;p.vy*=.98;p.life-=s;
+ });
+ rings=rings.filter(r=>r.life>0);
+ rings.forEach(r=>{r.r+=7*s;r.life-=s});
+ shake=Math.max(0,shake-s);
+ flash=Math.max(0,flash-.04*s);
+ updatePowerStatus();
+}
+
+function loop(t){
+ const dt=last?Math.min(t-last,40):16.67;
+ last=t;animationTime=t;
+ if(running)update(dt);
+ updateEffects(dt);
+ draw();
+ requestAnimationFrame(loop);
+}
+
+function start(){
+ if(finished)return;
+ running=!running;
+ last=0;
+}
+window.addEventListener("keydown",e=>{
+ if(["ArrowUp","ArrowDown"," "].includes(e.key))e.preventDefault();
+ keys[e.key]=true;
+ if(e.key===" "&&!running&&!finished)start();
+});
+window.addEventListener("keyup",e=>keys[e.key]=false);
+
+save();
+buildDifficulties();
+buildShop();
+reset();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
